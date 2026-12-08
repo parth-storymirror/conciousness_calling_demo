@@ -1,6 +1,7 @@
 // Express application: serves the website, the public API and the hidden admin.
 const path = require("node:path");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const express = require("express");
 const helmet = require("helmet");
 const { createPublicRouter } = require("./routes/public");
@@ -74,6 +75,26 @@ function createApp({ cfg, data, storage, campaigns }) {
 
   // ---- public site --------------------------------------------------------------------------
   app.use(siteHelmet);
+
+  // Page-view counting for the admin Stats tab. No cookies; the IP is never stored (only a daily-rotating hash).
+  const BOT_RE = /bot|crawl|spider|slurp|curl|wget|python|monitor|preview|headless|lighthouse|facebookexternalhit|uptime|go-http|java\/|iPhone OS 13_2_3|Chrome\/50\./i;
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || !(req.path === "/" || PAGE_RE.test(req.path))) return next();
+    res.on("finish", () => {
+      try {
+        const ua = String(req.get("user-agent") || "");
+        if (res.statusCode !== 200 || !ua || BOT_RE.test(ua) || !data.analytics) return;
+        if (process.env.NODE_ENV !== "test" && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(req.get("host") || ""))) return; // never count local development
+        const day = new Date().toISOString().slice(0, 10);
+        const visitor = crypto.createHash("sha256").update(`${day}|${req.ip}|${ua}`).digest("hex").slice(0, 16);
+        let referrer = "";
+        try { const u = new URL(req.get("referer") || ""); if (u.host !== req.get("host")) referrer = u.host.replace(/^www\./, ""); } catch { /* no referrer */ }
+        const device = /mobile|android|iphone|ipad/i.test(ua) ? "mobile" : "desktop";
+        Promise.resolve(data.analytics.record({ day, path: req.path, visitor, referrer, device })).catch(() => {});
+      } catch { /* never let counting affect the site */ }
+    });
+    next();
+  });
   app.use(createPublicRouter({ data, cfg }));
 
   if (storage.driver === "local") {

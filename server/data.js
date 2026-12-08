@@ -183,7 +183,35 @@ function createData(db) {
     },
   };
 
-  return { admins, subscribers, settings, files, writings, campaigns };
+  // ---- analytics (privacy-friendly: no cookies, no IP stored; visitors are a daily-rotating hash) ----
+  const analytics = {
+    record: ({ day, path, visitor, referrer, device }) =>
+      q("INSERT INTO page_views (day, path, visitor, referrer, device) VALUES ($1,$2,$3,$4,$5)", [day, path, visitor, referrer || null, device || null]),
+    async summary(days) {
+      const n = Math.min(Math.max(Number(days) || 30, 1), 365);
+      const since = new Date(Date.now() - (n - 1) * 86400000).toISOString().slice(0, 10);
+      const rows = (await q("SELECT day, path, visitor, referrer, device FROM page_views WHERE day >= $1", [since])).rows;
+      const byDay = new Map();
+      for (let i = n - 1; i >= 0; i--) byDay.set(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10), { views: 0, v: new Set() });
+      const pages = new Map(); const refs = new Map(); const devs = { mobile: 0, desktop: 0 }; const all = new Set();
+      for (const r of rows) {
+        const d = byDay.get(r.day); if (d) { d.views++; d.v.add(r.visitor); }
+        all.add(r.day + r.visitor);
+        const pg = pages.get(r.path) || { views: 0, v: new Set() }; pg.views++; pg.v.add(r.day + r.visitor); pages.set(r.path, pg);
+        refs.set(r.referrer || "(direct)", (refs.get(r.referrer || "(direct)") || 0) + 1);
+        if (r.device === "mobile") devs.mobile++; else devs.desktop++;
+      }
+      const top = (m, k) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([name, count]) => ({ name, count }));
+      return {
+        days: n, totalViews: rows.length, totalVisitors: all.size,
+        daily: [...byDay.entries()].map(([day, d]) => ({ day, views: d.views, visitors: d.v.size })),
+        pages: [...pages.entries()].sort((a, b) => b[1].views - a[1].views).slice(0, 15).map(([name, p]) => ({ name, views: p.views, visitors: p.v.size })),
+        referrers: top(refs, 10), devices: devs,
+      };
+    },
+  };
+
+  return { admins, subscribers, settings, files, writings, campaigns, analytics };
 }
 
 module.exports = { createData };

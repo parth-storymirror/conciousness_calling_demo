@@ -416,3 +416,28 @@ test("uploads: a large EPUB (over the old 25 MB limit) is accepted, a wrong-type
     assert.equal((await a.admin("POST", "/files", bad)).status, 400, "an .epub that is not a real zip is refused");
   } finally { await s.close(); }
 });
+
+test("stats: counts real page views, skips bots/assets/admin, needs sign-in", async () => {
+  const s = await start();
+  try {
+    const ua = { headers: { "user-agent": "Mozilla/5.0 (iPhone) Safari", referer: "https://www.google.com/search" } };
+    await fetch(s.base + "/book.html", ua);
+    await fetch(s.base + "/book.html", ua);
+    await fetch(s.base + "/", ua);
+    await fetch(s.base + "/book.html", { headers: { "user-agent": "Googlebot/2.1" } });
+    await fetch(s.base + "/css/style.css", ua);
+    await fetch(s.base + "/nope.html", ua);
+    await new Promise((r) => setTimeout(r, 150));
+    const anon = await client(s.base).admin("GET", "/analytics");
+    assert.equal(anon.status, 401);
+    const a = client(s.base); await a.login();
+    const r = await a.admin("GET", "/analytics?days=7");
+    assert.equal(r.json.totalViews, 3);
+    assert.equal(r.json.totalVisitors, 1);
+    assert.equal(r.json.pages[0].name, "/book.html");
+    assert.equal(r.json.pages[0].views, 2);
+    assert.equal(r.json.referrers[0].name, "google.com");
+    assert.equal(r.json.devices.mobile, 3);
+    assert.equal(r.json.daily.length, 7);
+  } finally { await s.close(); }
+});

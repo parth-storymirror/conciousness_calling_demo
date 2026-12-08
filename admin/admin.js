@@ -86,6 +86,7 @@
     { id: "banner", label: "Top banner", render: viewBanner },
     { id: "writings", label: "Future Writings", render: viewWritings },
     { id: "downloads", label: "Downloads", render: viewDownloads },
+    { id: "stats", label: "Stats", render: viewStats },
     { id: "account", label: "Account", render: viewAccount },
   ];
 
@@ -642,6 +643,51 @@
       h("p", null, "Email sending: ", h("span", { class: "chip " + (s.emailSendingEnabled ? "ok" : "off"), text: s.emailSendingEnabled ? "enabled" : "turned off" })),
       h("p", null, "File storage: ", h("span", { class: "chip", text: s.storageDriver === "s3" ? "CDN bucket" : "local disk (testing)" })),
       s.localMode ? h("p", { class: "hint", text: "Local test mode: data is temporary and emails can never be sent." }) : null));
+  }
+
+  // =====================================================================================================
+  // Stats (page views counted by the server; no cookies, no IPs stored)
+  // =====================================================================================================
+  function viewStats(main) {
+    var range = 30;
+    var body = h("div");
+    var sel = h("select", { "aria-label": "Time range" },
+      [7, 30, 90].map(function (d) { return h("option", { value: String(d), text: "Last " + d + " days", selected: d === range }); }));
+    main.appendChild(h("h1", { text: "Stats" }));
+    main.appendChild(h("div", { style: "width:180px;margin-bottom:14px" }, sel));
+    main.appendChild(body);
+    function bars(rows, label, val) {
+      var max = Math.max.apply(null, rows.map(val).concat([1]));
+      return h("div", null, rows.length ? rows.map(function (r) {
+        return h("div", { style: "display:flex;gap:10px;align-items:center;margin:5px 0;font-size:14px" },
+          h("div", { style: "flex:0 0 38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: label(r), text: label(r) }),
+          h("div", { style: "flex:1;background:#f3ecdc;border-radius:4px;height:14px" }, h("div", { style: "height:14px;border-radius:4px;background:#8f5e0a;width:" + Math.round(val(r) / max * 100) + "%" })),
+          h("b", { style: "flex:0 0 40px;text-align:right", text: String(val(r)) }));
+      }) : h("p", { class: "hint", text: "No data yet." }));
+    }
+    function load() {
+      api("GET", "/analytics?days=" + range).then(function (s) {
+        clear(body);
+        var today = s.daily[s.daily.length - 1] || { views: 0, visitors: 0 };
+        body.appendChild(h("div", { class: "stats" },
+          h("div", { class: "stat" }, h("b", { text: String(today.views) }), "Views today"),
+          h("div", { class: "stat" }, h("b", { text: String(today.visitors) }), "Visitors today"),
+          h("div", { class: "stat" }, h("b", { text: String(s.totalViews) }), "Views, last " + s.days + " days"),
+          h("div", { class: "stat" }, h("b", { text: String(s.totalVisitors) }), "Visits, last " + s.days + " days")));
+        var days = s.daily.slice(-Math.min(s.days, 14)).reverse();
+        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Views per day (last 14 days)" }),
+          bars(days, function (d) { return d.day + "  (" + d.visitors + " visitors)"; }, function (d) { return d.views; })));
+        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Most visited pages" }),
+          bars(s.pages, function (p) { return p.name === "/" ? "/ (home)" : p.name; }, function (p) { return p.views; })));
+        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Where visitors come from" }),
+          bars(s.referrers, function (r) { return r.name; }, function (r) { return r.count; })));
+        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Devices" }),
+          h("p", { text: "Mobile: " + s.devices.mobile + "   Desktop: " + s.devices.desktop }),
+          h("p", { class: "hint", text: "Counted by the server: no cookies, no IP addresses stored; bots and crawlers are skipped. A visit is one browser per day." })));
+      }).catch(fail);
+    }
+    sel.addEventListener("change", function () { range = Number(sel.value); load(); });
+    load();
   }
 
   // ---- boot -----------------------------------------------------------------------------------------------

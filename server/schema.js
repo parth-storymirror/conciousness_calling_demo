@@ -60,6 +60,16 @@ const statements = [
      created_at TIMESTAMP NOT NULL DEFAULT now(),
      updated_at TIMESTAMP NOT NULL DEFAULT now()
    )`,
+  `CREATE TABLE IF NOT EXISTS page_views (
+     id SERIAL PRIMARY KEY,
+     day TEXT NOT NULL,
+     path TEXT NOT NULL,
+     visitor TEXT NOT NULL,
+     referrer TEXT,
+     device TEXT,
+     created_at TIMESTAMP NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS page_views_day_idx ON page_views (day)`,
 ];
 
 async function migrate(db) {
