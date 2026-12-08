@@ -38,10 +38,30 @@
     return box;
   }
 
+  // The table titled "...Sample..." is the Sample Book Downloads section; links to #sample-book-downloads
+  // (for example the Book page button) scroll to it and highlight it for a few seconds.
+  var TARGET = "sample-book-downloads";
+  function jumpToSample() {
+    if (location.hash !== "#" + TARGET) return;
+    var box = document.getElementById(TARGET);
+    if (!box) return;
+    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+    box.classList.remove("dl-highlight");
+    void box.offsetWidth; // restart the animation if the link is used again
+    box.classList.add("dl-highlight");
+    setTimeout(function () { box.classList.remove("dl-highlight"); }, 3500);
+  }
+
   function render(tables) {
     var stack = el("div", "dl-stack");
-    tables.forEach(function (t) { stack.appendChild(renderTable(t)); });
+    var boxes = tables.map(function (t) { var b = renderTable(t); stack.appendChild(b); return b; });
+    for (var i = 0; i < tables.length; i++) {
+      if (/sample/i.test(tables[i].title || "")) { boxes[i].id = TARGET; break; }
+    }
     host.replaceWith(stack);
+    jumpToSample();
+    window.addEventListener("hashchange", jumpToSample);
   }
 
   fetch("/api/downloads", { headers: { Accept: "application/json" } })

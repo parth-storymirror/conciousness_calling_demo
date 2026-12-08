@@ -1023,3 +1023,14 @@ section.block.rs-lower{padding-bottom:40px}
 
 .sub-note{margin:-.2em 0 1em;font-size:15px;line-height:1.5;color:var(--ink);opacity:.85}
 
+
+/* Sample Book Downloads: brief highlight when arriving from the Book page */
+.dl-table{scroll-margin-top:90px}
+.dl-table.dl-highlight{animation:dlGlow 3.5s ease-out}
+@keyframes dlGlow{
+  0%{box-shadow:0 0 0 0 rgba(200,150,30,0);border-color:var(--line)}
+  12%{box-shadow:0 0 0 6px rgba(214,165,50,.55),0 8px 30px rgba(214,165,50,.45);border-color:#c8961e;background:#fff8e6}
+  70%{box-shadow:0 0 0 6px rgba(214,165,50,.35),0 8px 30px rgba(214,165,50,.3);border-color:#c8961e;background:#fff8e6}
+  100%{box-shadow:0 8px 24px rgba(120,90,20,.08);border-color:var(--line);background:#fff}
+}
+@media (prefers-reduced-motion:reduce){.dl-table.dl-highlight{animation:none;box-shadow:0 0 0 4px rgba(214,165,50,.5);border-color:#c8961e}}
