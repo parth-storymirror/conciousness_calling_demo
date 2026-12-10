@@ -17,3 +17,13 @@
 
 .buy .buy-sample{margin-bottom:1.3em}
 .buy .buy-sample + .buy-label{margin-top:0}
+
+/* Keep "Buy Now On:" at the same height in both edition cards (rows shared between the two cards). */
+.editions .edition{display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:0;align-content:start}
+.editions .edition>*{min-width:0}
+.buy .buy-spacer{visibility:hidden}
+.editions .buy-card{align-self:start;margin-top:0}
+@media (max-width:560px){
+  .editions .edition{display:flex;grid-row:auto}
+  .buy .buy-spacer{display:none}
+}
