@@ -70,10 +70,30 @@ const statements = [
      created_at TIMESTAMP NOT NULL DEFAULT now()
    )`,
   `CREATE INDEX IF NOT EXISTS page_views_day_idx ON page_views (day)`,
+  { sql: `ALTER TABLE page_views ADD COLUMN hour INT`, ignoreIfExists: true },
+  { sql: `ALTER TABLE page_views ADD COLUMN country TEXT`, ignoreIfExists: true },
+  { sql: `ALTER TABLE page_views ADD COLUMN city TEXT`, ignoreIfExists: true },
+  `CREATE TABLE IF NOT EXISTS click_events (
+     id SERIAL PRIMARY KEY,
+     day TEXT NOT NULL,
+     hour INT,
+     target TEXT NOT NULL,
+     visitor TEXT NOT NULL,
+     country TEXT,
+     created_at TIMESTAMP NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS click_events_day_idx ON click_events (day)`,
 ];
 
+// "ADD COLUMN IF NOT EXISTS" needs PostgreSQL 9.6, and the shared server runs 9.5, so these statements are simply
+// run and an "already exists" answer is accepted.
+const alreadyThere = (e) => e && (e.code === "42701" || /already exists|duplicate column/i.test(String(e.message)));
+
 async function migrate(db) {
-  for (const sql of statements) await db.query(sql);
+  for (const st of statements) {
+    if (typeof st === "string") { await db.query(st); continue; }
+    try { await db.query(st.sql); } catch (e) { if (!(st.ignoreIfExists && alreadyThere(e))) throw e; }
+  }
 }
 
 module.exports = { migrate, statements };

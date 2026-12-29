@@ -27,7 +27,7 @@
       var tr = el("tr");
       var c0 = el("th", "", row.name || ""); c0.scope = "row"; c0.setAttribute("data-label", t.nameHeader); tr.appendChild(c0);
       var c1 = el("td"); c1.setAttribute("data-label", t.linkHeader);
-      var u = safeSrc(row.url);
+      var u = safeSrc(row.go) || safeSrc(row.url);
       if (u) { var a = el("a", "btn ghost", t.buttonLabel); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; c1.appendChild(a); }
       tr.appendChild(c1);
       tbody.appendChild(tr);

@@ -87,6 +87,7 @@
     { id: "writings", label: "Future Writings", render: viewWritings },
     { id: "downloads", label: "Downloads", render: viewDownloads },
     { id: "stats", label: "Stats", render: viewStats },
+    { id: "advanced", label: "Advanced", render: viewAnalytics },
     { id: "account", label: "Account", render: viewAccount },
   ];
 
@@ -684,6 +685,118 @@
         body.appendChild(h("div", { class: "card" }, h("h3", { text: "Devices" }),
           h("p", { text: "Mobile: " + s.devices.mobile + "   Desktop: " + s.devices.desktop }),
           h("p", { class: "hint", text: "Counted by the server: no cookies, no IP addresses stored; bots and crawlers are skipped. A visit is one browser per day." })));
+      }).catch(fail);
+    }
+    sel.addEventListener("change", function () { range = Number(sel.value); load(); });
+    load();
+  }
+
+  // =====================================================================================================
+  // Analytics (counted by the server: no cookies, no IP addresses stored; search engines and automated checks are skipped)
+  // =====================================================================================================
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function fmt(n) { return Number(n || 0).toLocaleString("en-IN"); }
+  function shortDay(d) { var p = d.split("-"); return Number(p[2]) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(p[1]) - 1]; }
+
+  // Column chart: one bar per item, tooltip on hover, a few date labels underneath.
+  function columns(items, value, label, color, tip) {
+    var W = 640, H = 170, padB = 22, padT = 8, n = items.length || 1;
+    var max = Math.max.apply(null, items.map(value).concat([1]));
+    var gap = n > 40 ? 1 : 3, bw = Math.max(2, (W - gap * (n - 1)) / n);
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "an-chart", role: "img", "aria-label": "Chart" });
+    items.forEach(function (it, i) {
+      var v = value(it), bh = v ? Math.max(2, (H - padB - padT) * v / max) : 1;
+      var r = svgEl("rect", { x: i * (bw + gap), y: H - padB - bh, width: bw, height: bh, rx: 2, fill: color || "#8f5e0a", opacity: v ? 1 : .25 });
+      var t = svgEl("title"); t.textContent = tip ? tip(it) : label(it) + ": " + fmt(v); r.appendChild(t);
+      svg.appendChild(r);
+    });
+    var every = Math.max(1, Math.ceil(n / 6));
+    items.forEach(function (it, i) {
+      if (i % every !== 0 && i !== n - 1) return;
+      var t = svgEl("text", { x: i === 0 ? 0 : Math.min(W - 2, i * (bw + gap) + bw / 2), y: H - 6, "text-anchor": i === n - 1 ? "end" : (i === 0 ? "start" : "middle"), class: "an-axis" });
+      t.textContent = it.day ? shortDay(it.day) : it.name; svg.appendChild(t);
+    });
+    return svg;
+  }
+  // Horizontal bars with the name on the left and the number on the right.
+  function bars(rows, nameOf, valueOf, empty) {
+    var max = Math.max.apply(null, rows.map(valueOf).concat([1]));
+    if (!rows.length) return h("p", { class: "hint", text: empty || "Nothing yet." });
+    return h("div", { class: "an-bars" }, rows.map(function (r) {
+      return h("div", { class: "an-row" },
+        h("div", { class: "an-name", title: nameOf(r), text: nameOf(r) }),
+        h("div", { class: "an-track" }, h("div", { class: "an-fill", style: "width:" + Math.round(valueOf(r) / max * 100) + "%" })),
+        h("b", { class: "an-val", text: fmt(valueOf(r)) }));
+    }));
+  }
+  function card(title, note) {
+    var parts = [h("h3", { text: title })];
+    if (note) parts.push(h("p", { class: "hint an-note", text: note }));
+    for (var i = 2; i < arguments.length; i++) parts.push(arguments[i]);
+    return h.apply(null, ["div", { class: "card" }].concat(parts));
+  }
+  function bigStat(num, label, d) { return h("div", { class: "stat an-stat" }, h("b", { text: fmt(num) }), label, d || null); }
+
+  function viewAnalytics(main) {
+    var range = 30;
+    var body = h("div");
+    var sel = h("select", { "aria-label": "Time range" },
+      [7, 30, 90].map(function (d) { return h("option", { value: String(d), text: "Last " + d + " days", selected: d === range }); }));
+    main.appendChild(h("h1", { text: "Advanced" }));
+    main.appendChild(h("div", { style: "width:190px;margin-bottom:14px" }, sel));
+    main.appendChild(body);
+
+    function load() {
+      api("GET", "/advanced?days=" + range).then(function (s) {
+        clear(body);
+        var b = s.books;
+        var sb = s.subscribers;
+        var sum = fmt(s.visitors) + " unique " + (s.visitors === 1 ? "visitor" : "visitors") + " opened " + fmt(s.views) + (s.views === 1 ? " page" : " pages") + " in the last " + s.days + " days.";
+        body.appendChild(h("p", { class: "an-summary", text: sum }));
+        body.appendChild(h("div", { class: "stats" },
+          bigStat(s.visitors, "Unique visitors"),
+          bigStat(s.views, "Total page views"),
+          bigStat(sb.active, "Subscribers"),
+          bigStat(b.buyers, "Unique clicks"),
+          bigStat(b.storeClicks, "Total clicks"),
+          bigStat(s.downloads.total, "Downloads")));
+        body.appendChild(h("p", { class: "hint", text: "Unique counts each person once per day; total counts every page opened or button clicked. Clicks are on the buy buttons. Search engines and automated visits are not included." }));
+
+        body.appendChild(card("Visitors each day", "Each bar is the number of unique visitors that day. Hover a bar to see the day’s views and clicks.",
+          columns(s.daily, function (d) { return d.visitors; }, function (d) { return shortDay(d.day); }, null, function (d) { return shortDay(d.day) + "\nUnique visitors: " + fmt(d.visitors) + "\nTotal views: " + fmt(d.views); })));
+
+        body.appendChild(card("Interest in the book", "Clicks on the buy buttons on the Book One page. Unique clicks counts each person once per day; total clicks counts every click.",
+          h("div", { class: "an-two" },
+            h("div", null, h("h4", { text: "Paperback  ·  " + fmt(b.paperbackTotal) }), bars(b.paperback, function (r) { return r.name; }, function (r) { return r.count; })),
+            h("div", null, h("h4", { text: "Full-Colour eBook  ·  " + fmt(b.ebookTotal) }), bars(b.ebook, function (r) { return r.name; }, function (r) { return r.count; }))),
+          h("p", { class: "an-line", text: "“Sample Book Download” was clicked " + fmt(b.sample) + (b.sample === 1 ? " time." : " times.") })));
+
+        body.appendChild(card("Downloads", "How many times each file was opened from the website.",
+          bars(s.downloads.files, function (r) { return r.name; }, function (r) { return r.count; }, "No downloads yet.")));
+
+        body.appendChild(card("Most read pages", "Number of times each page was opened.",
+          bars(s.pages, function (p) { return p.name; }, function (p) { return p.views; }, "No visits yet.")));
+
+        var geo = h("div");
+        if (!s.geoAvailable) geo.appendChild(h("p", { class: "hint", text: "Location lookup is not switched on for this server, so countries and cities are not available." }));
+        else if (!s.located) geo.appendChild(h("p", { class: "hint", text: "No locations yet. They appear as visitors arrive." }));
+        else geo.appendChild(h("div", { class: "an-two" },
+          h("div", null, h("h4", { text: "Countries" }), bars(s.countries, function (r) { return r.name; }, function (r) { return r.count; })),
+          h("div", null, h("h4", { text: "Cities" }), bars(s.cities, function (r) { return r.name; }, function (r) { return r.count; }))));
+        body.appendChild(card("Where your readers are", "Worked out from the visitor’s internet address. It is approximate, and the address itself is never saved.", geo));
+
+        var total = s.devices.mobile + s.devices.desktop;
+        var phone = total ? Math.round(s.devices.mobile / total * 100) : 0;
+        body.appendChild(card("Phone or computer", null,
+          total ? h("div", null,
+            h("div", { class: "an-split" }, h("div", { class: "a", style: "width:" + phone + "%" }), h("div", { class: "b", style: "width:" + (100 - phone) + "%" })),
+            h("p", { class: "an-line", text: phone + "% on a phone, " + (100 - phone) + "% on a computer or tablet." })) : h("p", { class: "hint", text: "Nothing yet." })));
+
       }).catch(fail);
     }
     sel.addEventListener("change", function () { range = Number(sel.value); load(); });

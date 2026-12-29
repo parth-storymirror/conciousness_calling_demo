@@ -15,7 +15,7 @@
         for (var j = 0; j < rows.length; j++) {
           // the guide is the Downloads row whose name starts with "RA SOUL" (and that has a link)
           if (/^\s*ra soul/i.test(rows[j].name || "") && /^(https?:\/\/|\/(?!\/))/.test(rows[j].url || "")) {
-            btn.href = rows[j].url; btn.hidden = false; if (sub) sub.hidden = false; return;
+            btn.href = rows[j].go || rows[j].url; btn.hidden = false; if (sub) sub.hidden = false; return;
           }
         }
       }

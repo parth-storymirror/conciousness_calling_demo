@@ -102,6 +102,9 @@ function createAdminRouter({ cfg, data, storage, campaigns }) {
   r.get("/analytics", requireAuth, async (req, res, next) => {
     try { res.json(await data.analytics.summary(req.query.days)); } catch (e) { next(e); }
   });
+  r.get("/advanced", requireAuth, async (req, res, next) => {
+    try { res.json(await data.analytics.report(req.query.days)); } catch (e) { next(e); }
+  });
 
   // ---- subscribers -------------------------------------------------------------------
   r.get("/subscribers", requireAuth, async (req, res, next) => {

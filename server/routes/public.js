@@ -2,6 +2,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { normalizeEmail, str, HttpError, normalizeBanner, normalizeDownloads } = require("../validate");
+const { downloadId, isWebAddress } = require("../links");
 
 function createPublicRouter({ data, cfg }) {
   const r = express.Router();
@@ -40,9 +41,9 @@ function createPublicRouter({ data, cfg }) {
         let link = null;
         if (it.linkType === "file") {
           const f = it.fileId ? await data.files.byId(it.fileId) : null;
-          if (f) link = { label: it.linkLabel || "Download", url: f.url };
+          if (f) link = { label: it.linkLabel || "Download", url: f.url, go: `/dl/${downloadId(f.url)}` };
         } else if (it.linkType === "url" && it.linkUrl) {
-          link = { label: it.linkLabel || "Open", url: it.linkUrl };
+          link = { label: it.linkLabel || "Open", url: it.linkUrl, go: isWebAddress(it.linkUrl) ? `/dl/${downloadId(it.linkUrl)}` : "" };
         }
         items.push({ text: it.text, link });
       }
@@ -62,7 +63,10 @@ function createPublicRouter({ data, cfg }) {
   r.get("/api/downloads", async (req, res, next) => {
     try {
       res.set("Cache-Control", "no-cache");
-      res.json(normalizeDownloads(await data.settings.get("downloads", null)));
+      const d = normalizeDownloads(await data.settings.get("downloads", null));
+      // Each file gets a counted short address (/dl/...) so the admin can show how often it is downloaded.
+      for (const t of d.tables) for (const row of t.rows) if (isWebAddress(row.url)) row.go = `/dl/${downloadId(row.url)}`;
+      res.json(d);
     } catch (e) { next(e); }
   });
 

@@ -144,10 +144,10 @@
             text.className = "tb-text";
             text.textContent = it.text;
             item.appendChild(text);
-            if (it.link && /^(https?:)?\//.test(it.link.url)) {
+            if (it.link && /^(https?:)?\//.test(it.link.go || it.link.url)) {
               var a = document.createElement("a");
               a.className = "tb-link";
-              a.href = it.link.url;
+              a.href = it.link.go || it.link.url;
               a.target = "_blank";
               a.rel = "noopener noreferrer";
               a.textContent = it.link.label || "Open";

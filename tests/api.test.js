@@ -8,6 +8,8 @@ const fs = require("node:fs");
 const { build } = require("../server/index");
 const { createFakeTransport } = require("../server/mailer");
 const auth = require("../server/auth");
+const { downloadId } = require("../server/links");
+const dl = (url) => `/dl/${downloadId(url)}`; // counted short address added to every saved download
 
 process.env.NODE_ENV = "test";
 
@@ -243,8 +245,8 @@ test("banner: several messages, each with its own link (file or web address)", a
     assert.equal(view.enabled, true);
     assert.equal(view.speed, "slow");
     assert.equal(view.items.length, 3);
-    assert.deepEqual(view.items[0], { text: "Chapter one is out", link: { label: "Download PDF", url: up.json.file.url } });
-    assert.deepEqual(view.items[1], { text: "Read the interview", link: { label: "Read", url: "https://example.com/interview" } });
+    assert.deepEqual(view.items[0], { text: "Chapter one is out", link: { label: "Download PDF", url: up.json.file.url, go: dl(up.json.file.url) } });
+    assert.deepEqual(view.items[1], { text: "Read the interview", link: { label: "Read", url: "https://example.com/interview", go: dl("https://example.com/interview") } });
     assert.deepEqual(view.items[2], { text: "Just a note", link: null });
     assert.equal((await a.admin("DELETE", `/files/${up.json.file.id}`)).status, 409, "file used by a message cannot be deleted");
     await a.admin("PUT", "/banner", { enabled: false, items: [{ text: "Read the interview", linkType: "url", linkUrl: "https://example.com/interview" }] });
@@ -260,7 +262,7 @@ test("banner: an older single-message save is shown and converted", async () => 
     const pub = client(s.base);
     const view = (await pub.call("GET", "/api/banner")).json;
     assert.equal(view.enabled, true);
-    assert.deepEqual(view.items, [{ text: "Old style message", link: { label: "Go", url: "https://example.com/old" } }]);
+    assert.deepEqual(view.items, [{ text: "Old style message", link: { label: "Go", url: "https://example.com/old", go: dl("https://example.com/old") } }]);
     const a = client(s.base); await a.login();
     const admin = (await a.admin("GET", "/banner")).json.banner;
     assert.equal(admin.items.length, 1);
@@ -284,8 +286,8 @@ test("downloads: several tables with their own headings, columns and button text
     assert.equal(put.status, 200);
     assert.equal(put.json.downloads.tables[0].rows.length, 1, "empty rows are dropped");
     const view = (await pub.call("GET", "/api/downloads")).json;
-    assert.deepEqual(view.tables[0], { title: "Free Sample Books", description: "", nameHeader: "Book", linkHeader: "Free sample", buttonLabel: "Read free sample", rows: [{ name: "Book A", url: "https://example.com/a.pdf", fileId: null }] }, "blank labels fall back to the defaults");
-    assert.deepEqual(view.tables[1], { title: "Guides", description: "Short guides.", nameHeader: "Guide", linkHeader: "PDF", buttonLabel: "Download", rows: [{ name: "Guide 1", url: "https://example.com/g.pdf", fileId: null }] });
+    assert.deepEqual(view.tables[0], { title: "Free Sample Books", description: "", nameHeader: "Book", linkHeader: "Free sample", buttonLabel: "Read free sample", rows: [{ name: "Book A", url: "https://example.com/a.pdf", fileId: null, go: dl("https://example.com/a.pdf") }] }, "blank labels fall back to the defaults");
+    assert.deepEqual(view.tables[1], { title: "Guides", description: "Short guides.", nameHeader: "Guide", linkHeader: "PDF", buttonLabel: "Download", rows: [{ name: "Guide 1", url: "https://example.com/g.pdf", fileId: null, go: dl("https://example.com/g.pdf") }] });
     // data saved by the first version (one table as { title, rows }) still shows up
     await s.data.settings.set("downloads", { title: "My Resources", rows: [{ name: "Old", url: "https://example.com/o.pdf" }] });
     const legacy = (await pub.call("GET", "/api/downloads")).json;
@@ -439,5 +441,70 @@ test("stats: counts real page views, skips bots/assets/admin, needs sign-in", as
     assert.equal(r.json.referrers[0].name, "google.com");
     assert.equal(r.json.devices.mobile, 3);
     assert.equal(r.json.daily.length, 7);
+  } finally { await s.close(); }
+});
+
+test("analytics: counts real visitors only, short links count clicks, report is plain-language", async () => {
+  const s = await start();
+  try {
+    const phone = { headers: { "user-agent": "Mozilla/5.0 (iPhone) Safari", referer: "https://www.google.com/search" } };
+    await fetch(s.base + "/book.html", phone);
+    await fetch(s.base + "/book.html", phone);
+    await fetch(s.base + "/", phone);
+    await fetch(s.base + "/book.html", { headers: { "user-agent": "Googlebot/2.1" } });
+    await fetch(s.base + "/book.html", { headers: { "user-agent": "Go-http-client/1.1" } });
+    await fetch(s.base + "/css/style.css", phone);
+    await fetch(s.base + "/nope.html", phone);
+    // store buttons: counted, then forwarded; unknown keys and bots do not count
+    const go = await fetch(s.base + "/go/ebook-amazon", { ...phone, redirect: "manual" });
+    assert.equal(go.status, 302);
+    assert.match(go.headers.get("location"), /^https:\/\/www\.amazon\.in\/dp\/B0HVPK6XFB/);
+    assert.equal(go.headers.get("cache-control"), "no-store");
+    await fetch(s.base + "/go/paperback-flipkart", { ...phone, redirect: "manual" });
+    const sample = await fetch(s.base + "/go/sample", { ...phone, redirect: "manual" });
+    assert.equal(sample.headers.get("location"), "/downloads.html#sample-book-downloads");
+    await fetch(s.base + "/go/paperback-amazon", { headers: { "user-agent": "bingbot" }, redirect: "manual" });
+    assert.equal((await fetch(s.base + "/go/not-a-real-key", { redirect: "manual" })).status, 404);
+    assert.equal((await fetch(s.base + "/go/__proto__", { redirect: "manual" })).status, 404);
+    // saved downloads get a counted short address, and only saved files can be opened through it
+    const a = client(s.base); await a.login();
+    await a.admin("PUT", "/downloads", { tables: [{ title: "Sample Book Downloads", rows: [{ name: "Sample PDF", url: "https://cdn.example.test/sample.pdf" }] }] });
+    const pub = await (await fetch(s.base + "/api/downloads")).json();
+    const goUrl = pub.tables[0].rows[0].go;
+    assert.match(goUrl, /^\/dl\/[0-9a-f]{10}$/);
+    const dl = await fetch(s.base + goUrl, { ...phone, redirect: "manual" });
+    assert.equal(dl.status, 302);
+    assert.equal(dl.headers.get("location"), "https://cdn.example.test/sample.pdf");
+    assert.equal((await fetch(s.base + "/dl/0000000000", { redirect: "manual" })).status, 404);
+    // location and subscribers feed the report
+    await s.data.analytics.record({ day: new Date().toISOString().slice(0, 10), hour: 20, path: "/ra-soul.html", visitor: "zz", device: "desktop", country: "IN", city: "Bengaluru" });
+    await s.data.subscribers.subscribe({ email: "new@example.com", name: "", source: "website" });
+    await new Promise((r) => setTimeout(r, 250));
+    const anon = await client(s.base).admin("GET", "/advanced");
+    assert.equal(anon.status, 401);
+    const r = (await a.admin("GET", "/advanced?days=7")).json;
+    assert.equal(r.daily.length, 7);
+    assert.equal(r.visitors, 2);                                  // the phone visitor + the located one
+    assert.equal(r.pages[0].name, "Book One");                    // friendly page names
+    assert.equal(r.pages[0].views, 2);
+    assert.ok(r.pages.some((p) => p.name === "RA SOUL"));
+    assert.ok(!("referrers" in r), "where visitors come from is not part of the report");
+    assert.equal(r.books.ebook.find((x) => x.key === "ebook-amazon").count, 1);
+    assert.equal(r.books.paperback.find((x) => x.key === "paperback-flipkart").count, 1);
+    assert.equal(r.books.paperback.find((x) => x.key === "paperback-amazon").count, 0, "bots are not counted");
+    assert.equal(r.books.storeClicks, 2);
+    assert.equal(r.books.buyers, 1, "unique clicks: one person clicked two buttons");
+    const today = r.daily[r.daily.length - 1];
+    assert.deepEqual([today.clicks, today.uniqueClicks, today.views, today.visitors], [2, 1, 4, 2]);
+    assert.equal(r.books.sample, 1);
+    assert.deepEqual(r.downloads.files.map((f) => [f.name, f.count]), [["Sample PDF", 1]]);
+    assert.equal(r.downloads.total, 1);
+    assert.equal(r.countries[0].name, "India");
+    assert.equal(r.cities[0].name, "Bengaluru, India");
+    assert.equal(r.subscribers.newCur, 1);
+    assert.equal(r.subscribers.total, 1);
+    assert.deepEqual(r.devices, { mobile: 1, desktop: 1 });
+    assert.equal(r.views, 4, "total page views: the real ones, no bots");
+    assert.ok(!("weekdays" in r) && !("mails" in r), "the report holds only what the page shows");
   } finally { await s.close(); }
 });

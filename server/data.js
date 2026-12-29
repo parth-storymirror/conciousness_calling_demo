@@ -1,5 +1,8 @@
 // Database queries. Plain SQL with parameters only (no string-built SQL).
 const crypto = require("node:crypto");
+const { TARGETS } = require("./links");
+const { pageName, countryName } = require("./names");
+const { localParts, geoAvailable } = require("./track");
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
@@ -185,14 +188,19 @@ function createData(db) {
 
   // ---- analytics (privacy-friendly: no cookies, no IP stored; visitors are a daily-rotating hash) ----
   const analytics = {
-    record: ({ day, path, visitor, referrer, device }) =>
-      q("INSERT INTO page_views (day, path, visitor, referrer, device) VALUES ($1,$2,$3,$4,$5)", [day, path, visitor, referrer || null, device || null]),
+    record: ({ day, hour, path, visitor, referrer, device, country, city }) =>
+      q("INSERT INTO page_views (day, hour, path, visitor, referrer, device, country, city) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [day, hour ?? null, path, visitor, referrer || null, device || null, country || null, city || null]),
+    recordClick: ({ day, hour, target, visitor, country }) =>
+      q("INSERT INTO click_events (day, hour, target, visitor, country) VALUES ($1,$2,$3,$4,$5)", [day, hour ?? null, target, visitor, country || null]),
+
+    // Everything the Analytics page shows, for the last `days` days and the same number of days before (for "up/down" arrows).
     async summary(days) {
       const n = Math.min(Math.max(Number(days) || 30, 1), 365);
-      const since = new Date(Date.now() - (n - 1) * 86400000).toISOString().slice(0, 10);
+      const since = localParts(new Date(Date.now() - (n - 1) * 86400000)).day;
       const rows = (await q("SELECT day, path, visitor, referrer, device FROM page_views WHERE day >= $1", [since])).rows;
       const byDay = new Map();
-      for (let i = n - 1; i >= 0; i--) byDay.set(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10), { views: 0, v: new Set() });
+      for (let i = n - 1; i >= 0; i--) byDay.set(localParts(new Date(Date.now() - i * 86400000)).day, { views: 0, v: new Set() });
       const pages = new Map(); const refs = new Map(); const devs = { mobile: 0, desktop: 0 }; const all = new Set();
       for (const r of rows) {
         const d = byDay.get(r.day); if (d) { d.views++; d.v.add(r.visitor); }
@@ -207,6 +215,86 @@ function createData(db) {
         daily: [...byDay.entries()].map(([day, d]) => ({ day, views: d.views, visitors: d.v.size })),
         pages: [...pages.entries()].sort((a, b) => b[1].views - a[1].views).slice(0, 15).map(([name, p]) => ({ name, views: p.views, visitors: p.v.size })),
         referrers: top(refs, 10), devices: devs,
+      };
+    },
+    async report(daysIn) {
+      const n = Math.min(Math.max(Number(daysIn) || 30, 1), 365);
+      const today = localParts().day;
+      const shift = (back) => new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10);
+      const start = shift(n - 1), prevStart = shift(2 * n - 1);
+      const views = (await q("SELECT day, hour, path, visitor, device, country, city FROM page_views WHERE day >= $1", [prevStart])).rows;
+      const clicks = (await q("SELECT day, target, visitor FROM click_events WHERE day >= $1", [prevStart])).rows;
+      const cur = (r) => r.day >= start;
+      const curViews = views.filter(cur), prevViews = views.filter((r) => !cur(r));
+      const curClicks = clicks.filter(cur), prevClicks = clicks.filter((r) => !cur(r));
+      const unique = (rows) => new Set(rows.map((r) => r.day + r.visitor)).size;
+      const tally = (rows, keyOf) => {
+        const m = new Map();
+        for (const r of rows) { const k = keyOf(r); if (k) { const e = m.get(k) || new Set(); e.add(r.day + r.visitor); m.set(k, e); } }
+        return [...m.entries()].map(([name, set]) => ({ name, count: set.size })).sort((a, b) => b.count - a.count);
+      };
+
+      const dayList = [];
+      for (let i = n - 1; i >= 0; i--) dayList.push(shift(i));
+      const dayRows = new Map(dayList.map((d) => [d, { day: d, views: 0, set: new Set() }]));
+      for (const r of curViews) { const d = dayRows.get(r.day); if (d) { d.views++; d.set.add(r.visitor); } }
+      const daily = dayList.map((d) => ({ day: d, views: dayRows.get(d).views, visitors: dayRows.get(d).set.size }));
+
+      const pageMap = new Map();
+      for (const r of curViews) {
+        const name = pageName(r.path);
+        const e = pageMap.get(name) || { name, views: 0, set: new Set() };
+        e.views++; e.set.add(r.day + r.visitor); pageMap.set(name, e);
+      }
+      const pages = [...pageMap.values()].sort((a, b) => b.views - a.views).slice(0, 10).map((e) => ({ name: e.name, views: e.views, visitors: e.set.size }));
+
+      const countries = tally(curViews, (r) => r.country).slice(0, 10).map((e) => ({ name: countryName(e.name), count: e.count }));
+      const cities = tally(curViews, (r) => (r.city ? `${r.city}, ${countryName(r.country)}` : "")).slice(0, 10);
+      const located = curViews.filter((r) => r.country).length;
+
+      const dev = tally(curViews, (r) => r.device || "desktop");
+      const devices = { mobile: (dev.find((d) => d.name === "mobile") || {}).count || 0, desktop: (dev.find((d) => d.name === "desktop") || {}).count || 0 };
+
+      // Book interest: store buttons, sample button, downloads.
+      const stores = (group) => Object.entries(TARGETS).filter(([, t]) => t.group === group).map(([key, t]) => ({
+        key, name: t.label, count: curClicks.filter((c) => c.target === key).length,
+      }));
+      const paperback = stores("paperback"), ebook = stores("ebook");
+      const sumOf = (list) => list.reduce((a, b) => a + b.count, 0);
+      const isStore = (t) => t.startsWith("paperback-") || t.startsWith("ebook-");
+      const storeClicks = curClicks.filter((c) => isStore(c.target)), prevStoreClicks = prevClicks.filter((c) => isStore(c.target));
+      for (const d of daily) {
+        const todays = storeClicks.filter((c) => c.day === d.day);
+        d.clicks = todays.length; d.uniqueClicks = new Set(todays.map((c) => c.visitor)).size;
+      }
+      const visitors = unique(curViews), prevVisitors = unique(prevViews);
+      const downloadsList = tally(curClicks.filter((c) => c.target.startsWith("download:")), (c) => c.target.slice(9));
+      const dlCount = (rows) => rows.filter((c) => c.target.startsWith("download:")).length;
+
+      // Subscribers
+      const subs = (await q("SELECT status, created_at, unsubscribed_at FROM subscribers")).rows;
+      const subCounts = { active: 0, unsubscribed: 0, total: subs.length };
+      let newCur = 0, newPrev = 0, leftCur = 0;
+      for (const sb of subs) {
+        if (sb.status === "active") subCounts.active++; else subCounts.unsubscribed++;
+        const d = localParts(new Date(sb.created_at)).day;
+        if (d >= start) newCur++;
+        else if (d >= prevStart) newPrev++;
+        if (sb.unsubscribed_at && localParts(new Date(sb.unsubscribed_at)).day >= start) leftCur++;
+      }
+
+      return {
+        days: n, from: start, to: today, geoAvailable: geoAvailable(),
+        visitors, prevVisitors, views: curViews.length, prevViews: prevViews.length, daily,
+        pages, countries, cities, located, devices,
+        books: {
+          paperback, ebook, paperbackTotal: sumOf(paperback), ebookTotal: sumOf(ebook),
+          sample: curClicks.filter((c) => c.target === "sample").length,
+          storeClicks: storeClicks.length, prevStoreClicks: prevStoreClicks.length,
+          buyers: new Set(storeClicks.map((c) => c.day + c.visitor)).size,
+        },
+        downloads: { total: dlCount(curClicks), prevTotal: dlCount(prevClicks), files: downloadsList },
+        subscribers: { ...subCounts, newCur, newPrev, leftCur },
       };
     },
   };

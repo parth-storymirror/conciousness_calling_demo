@@ -1,15 +1,30 @@
 // Express application: serves the website, the public API and the hidden admin.
 const path = require("node:path");
 const fs = require("node:fs");
-const crypto = require("node:crypto");
 const express = require("express");
 const helmet = require("helmet");
 const { createPublicRouter } = require("./routes/public");
 const { createAdminRouter } = require("./routes/admin");
-const { HttpError } = require("./validate");
+const { HttpError, normalizeDownloads, normalizeBanner } = require("./validate");
+const { TARGETS, downloadId, isWebAddress } = require("./links");
+const track = require("./track");
 
 const ROOT = path.resolve(__dirname, "..");
 const PAGE_RE = /^\/([a-z0-9][a-z0-9-]*)\.html$/;
+
+// A saved download (Downloads page rows and top-banner files) found by its short id. Only addresses saved in the admin qualify.
+async function findDownload(data, id) {
+  const tables = normalizeDownloads(await data.settings.get("downloads", null)).tables || [];
+  for (const t of tables) for (const row of t.rows || []) if (isWebAddress(row.url) && downloadId(row.url) === id) return { name: row.name || "Download", url: row.url };
+  const banner = normalizeBanner(await data.settings.get("banner", null));
+  for (const it of banner.items || []) {
+    let url = "";
+    if (it.linkType === "file" && it.fileId) { const f = await data.files.byId(it.fileId); url = f ? f.url : ""; }
+    else if (it.linkType === "url") url = it.linkUrl || "";
+    if (isWebAddress(url) && downloadId(url) === id) return { name: it.text ? it.text.slice(0, 80) : "Top banner", url };
+  }
+  return null;
+}
 
 function createApp({ cfg, data, storage, campaigns }) {
   const app = express();
@@ -76,24 +91,41 @@ function createApp({ cfg, data, storage, campaigns }) {
   // ---- public site --------------------------------------------------------------------------
   app.use(siteHelmet);
 
-  // Page-view counting for the admin Stats tab. No cookies; the IP is never stored (only a daily-rotating hash).
-  const BOT_RE = /bot|crawl|spider|slurp|curl|wget|python|monitor|preview|headless|lighthouse|facebookexternalhit|uptime|go-http|java\/|iPhone OS 13_2_3|Chrome\/50\./i;
+  // Visitor counting for the admin Analytics page: real people only, no cookies, no IP address saved.
   app.use((req, res, next) => {
     if (req.method !== "GET" || !(req.path === "/" || PAGE_RE.test(req.path))) return next();
     res.on("finish", () => {
       try {
-        const ua = String(req.get("user-agent") || "");
-        if (res.statusCode !== 200 || !ua || BOT_RE.test(ua) || !data.analytics) return;
-        if (process.env.NODE_ENV !== "test" && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(req.get("host") || ""))) return; // never count local development
-        const day = new Date().toISOString().slice(0, 10);
-        const visitor = crypto.createHash("sha256").update(`${day}|${req.ip}|${ua}`).digest("hex").slice(0, 16);
-        let referrer = "";
-        try { const u = new URL(req.get("referer") || ""); if (u.host !== req.get("host")) referrer = u.host.replace(/^www\./, ""); } catch { /* no referrer */ }
-        const device = /mobile|android|iphone|ipad/i.test(ua) ? "mobile" : "desktop";
-        Promise.resolve(data.analytics.record({ day, path: req.path, visitor, referrer, device })).catch(() => {});
+        if (res.statusCode !== 200) return;
+        const who = track.describe(req);
+        if (who) Promise.resolve(data.analytics.record({ ...who, path: req.path })).catch(() => {});
       } catch { /* never let counting affect the site */ }
     });
     next();
+  });
+
+  // Counted short links: store buttons (/go/...) and saved downloads (/dl/...). Each click is tallied, then the reader is sent on.
+  const countClick = (req, target) => {
+    try {
+      if (req.method !== "GET") return;
+      const who = track.describe(req);
+      if (who) Promise.resolve(data.analytics.recordClick({ ...who, target })).catch(() => {});
+    } catch { /* counting never blocks a reader */ }
+  };
+  const goNoStore = (res) => res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+  app.get("/go/:key", (req, res) => {
+    const t = Object.prototype.hasOwnProperty.call(TARGETS, req.params.key) ? TARGETS[req.params.key] : null;
+    if (!t) return res.status(404).type("text").send("Link not found.");
+    countClick(req, req.params.key);
+    goNoStore(res).redirect(302, t.to);
+  });
+  app.get("/dl/:id", async (req, res, next) => {
+    try {
+      const found = await findDownload(data, req.params.id);
+      if (!found) return res.status(404).type("text").send("File not found.");
+      countClick(req, `download:${found.name}`);
+      goNoStore(res).redirect(302, found.url);
+    } catch (e) { next(e); }
   });
   app.use(createPublicRouter({ data, cfg }));
 
@@ -125,7 +157,7 @@ function createApp({ cfg, data, storage, campaigns }) {
   const siteOrigin = (req) => cfg.siteUrl || `${req.protocol}://${req.get("host")}`;
   app.get("/robots.txt", (req, res) => {
     res.type("text/plain").set("Cache-Control", "public, max-age=3600")
-      .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /unsubscribe\n\nSitemap: ${siteOrigin(req)}/sitemap.xml\n`);
+      .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /go/\nDisallow: /dl/\nDisallow: /unsubscribe\n\nSitemap: ${siteOrigin(req)}/sitemap.xml\n`);
   });
   app.get("/sitemap.xml", (req, res) => {
     const base = siteOrigin(req);
