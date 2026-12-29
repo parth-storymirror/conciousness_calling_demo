@@ -87,7 +87,7 @@
     { id: "writings", label: "Future Writings", render: viewWritings },
     { id: "downloads", label: "Downloads", render: viewDownloads },
     { id: "stats", label: "Stats", render: viewStats },
-    { id: "advanced", label: "Advanced", render: viewAnalytics },
+    { id: "advanced", label: "Analytics", render: viewAnalytics },
     { id: "account", label: "Account", render: viewAccount },
   ];
 
@@ -680,10 +680,6 @@
           bars(days, function (d) { return d.day + "  (" + d.visitors + " visitors)"; }, function (d) { return d.views; })));
         body.appendChild(h("div", { class: "card" }, h("h3", { text: "Most visited pages" }),
           bars(s.pages, function (p) { return p.name === "/" ? "/ (home)" : p.name; }, function (p) { return p.views; })));
-        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Where visitors come from" }),
-          bars(s.referrers, function (r) { return r.name; }, function (r) { return r.count; })));
-        body.appendChild(h("div", { class: "card" }, h("h3", { text: "Devices" }),
-          h("p", { text: "Mobile: " + s.devices.mobile + "   Desktop: " + s.devices.desktop })));
       }).catch(fail);
     }
     sel.addEventListener("change", function () { range = Number(sel.value); load(); });
@@ -746,7 +742,7 @@
     var body = h("div");
     var sel = h("select", { "aria-label": "Time range" },
       [7, 30, 90].map(function (d) { return h("option", { value: String(d), text: "Last " + d + " days", selected: d === range }); }));
-    main.appendChild(h("h1", { text: "Advanced" }));
+    main.appendChild(h("h1", { text: "Analytics" }));
     main.appendChild(h("div", { style: "width:190px;margin-bottom:14px" }, sel));
     main.appendChild(body);
 
@@ -794,7 +790,7 @@
         body.appendChild(card("Phone or computer", null,
           total ? h("div", null,
             h("div", { class: "an-split" }, h("div", { class: "a", style: "width:" + phone + "%" }), h("div", { class: "b", style: "width:" + (100 - phone) + "%" })),
-            h("p", { class: "an-line", text: phone + "% on a phone, " + (100 - phone) + "% on a computer or tablet." })) : h("p", { class: "hint", text: "Nothing yet." })));
+            h("p", { class: "an-line", text: "Phone: " + fmt(s.devices.mobile) + " visitors (" + phone + "%)     Computer or tablet: " + fmt(s.devices.desktop) + " visitors (" + (100 - phone) + "%)" })) : h("p", { class: "hint", text: "Nothing yet." })));
 
       }).catch(fail);
     }
