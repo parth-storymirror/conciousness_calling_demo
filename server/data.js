@@ -251,6 +251,7 @@ function createData(db) {
       const countries = tally(curViews, (r) => r.country).slice(0, 10).map((e) => ({ name: countryName(e.name), count: e.count }));
       const cities = tally(curViews, (r) => (r.city ? `${r.city}, ${countryName(r.country)}` : "")).slice(0, 10);
       const located = curViews.filter((r) => r.country).length;
+      const noCity = unique(curViews.filter((r) => r.country && !r.city));
 
       const dev = tally(curViews, (r) => r.device || "desktop");
       const devices = { mobile: (dev.find((d) => d.name === "mobile") || {}).count || 0, desktop: (dev.find((d) => d.name === "desktop") || {}).count || 0 };
@@ -286,7 +287,7 @@ function createData(db) {
       return {
         days: n, from: start, to: today, geoAvailable: geoAvailable(),
         visitors, prevVisitors, views: curViews.length, prevViews: prevViews.length, daily,
-        pages, countries, cities, located, devices,
+        pages, countries, cities, noCity, located, devices,
         books: {
           paperback, ebook, paperbackTotal: sumOf(paperback), ebookTotal: sumOf(ebook),
           sample: curClicks.filter((c) => c.target === "sample").length,

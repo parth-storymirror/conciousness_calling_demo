@@ -501,6 +501,7 @@ test("analytics: counts real visitors only, short links count clicks, report is 
     assert.equal(r.downloads.total, 1);
     assert.equal(r.countries[0].name, "India");
     assert.equal(r.cities[0].name, "Bengaluru, India");
+    assert.equal(r.noCity, 0);
     assert.equal(r.subscribers.newCur, 1);
     assert.equal(r.subscribers.total, 1);
     assert.deepEqual(r.devices, { mobile: 1, desktop: 1 });

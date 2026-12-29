@@ -782,7 +782,7 @@
         else if (!s.located) geo.appendChild(h("p", { class: "hint", text: "No locations yet. They appear as visitors arrive." }));
         else geo.appendChild(h("div", { class: "an-two" },
           h("div", null, h("h4", { text: "Countries" }), bars(s.countries, function (r) { return r.name; }, function (r) { return r.count; })),
-          h("div", null, h("h4", { text: "Cities" }), bars(s.cities, function (r) { return r.name; }, function (r) { return r.count; }))));
+          h("div", null, h("h4", { text: "Cities" }), bars(s.cities.concat(s.noCity ? [{ name: "City not known", count: s.noCity }] : []), function (r) { return r.name; }, function (r) { return r.count; }))));
         body.appendChild(card("Where your readers are", "Worked out from the visitor’s internet address. It is approximate, and the address itself is never saved.", geo));
 
         var total = s.devices.mobile + s.devices.desktop;
