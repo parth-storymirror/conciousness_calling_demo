@@ -650,7 +650,7 @@
   // Stats (page views counted by the server; no cookies, no IPs stored)
   // =====================================================================================================
   function viewStats(main) {
-    var range = 30;
+    var range = 7;
     var body = h("div");
     var sel = h("select", { "aria-label": "Time range" },
       [7, 30, 90].map(function (d) { return h("option", { value: String(d), text: "Last " + d + " days", selected: d === range }); }));
@@ -683,8 +683,7 @@
         body.appendChild(h("div", { class: "card" }, h("h3", { text: "Where visitors come from" }),
           bars(s.referrers, function (r) { return r.name; }, function (r) { return r.count; })));
         body.appendChild(h("div", { class: "card" }, h("h3", { text: "Devices" }),
-          h("p", { text: "Mobile: " + s.devices.mobile + "   Desktop: " + s.devices.desktop }),
-          h("p", { class: "hint", text: "Counted by the server: no cookies, no IP addresses stored; bots and crawlers are skipped. A visit is one browser per day." })));
+          h("p", { text: "Mobile: " + s.devices.mobile + "   Desktop: " + s.devices.desktop })));
       }).catch(fail);
     }
     sel.addEventListener("change", function () { range = Number(sel.value); load(); });
@@ -743,7 +742,7 @@
   function bigStat(num, label, d) { return h("div", { class: "stat an-stat" }, h("b", { text: fmt(num) }), label, d || null); }
 
   function viewAnalytics(main) {
-    var range = 30;
+    var range = 7;
     var body = h("div");
     var sel = h("select", { "aria-label": "Time range" },
       [7, 30, 90].map(function (d) { return h("option", { value: String(d), text: "Last " + d + " days", selected: d === range }); }));
